@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+
+# Gmail API secrets — never commit
+credentials.json
+token.json
+
+# Personal inbox data — never commit
+data/*.csv
+data/*.json
