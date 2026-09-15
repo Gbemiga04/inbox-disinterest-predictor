@@ -29,17 +29,20 @@ rule for that same user, and surfaces the result in a dashboard.
 
 1. `src/gmail_auth.py` — Gmail API OAuth (read-only scope).
 2. `src/pull_messages.py` — pulls historical messages via `Messages.list`/`Messages.get`
-   (sender, timestamp, `UNREAD` state, folder), saves to `data/raw_messages.csv`.
+   (sender, subject, timestamp, `UNREAD` state, folder), saves to `data/raw_messages.csv`.
 3. `src/aggregate_features.py` — aggregates per-sender features (open rate, sending
    frequency, recency) with pandas, saves to `data/sender_features.csv`.
-4. *(next)* Manual sender labeling, rule-based baseline, Logistic Regression /
-   Random Forest models (sender-level train/test split), feature ablation.
-5. *(next)* Flask dashboard surfacing "Likely Uninterested" senders.
+4. `src/build_labeling_sheet.py` — builds `data/sender_labels.csv` (sender, sample
+   subjects, message count, recency — no open_rate) for manual ground-truth labeling.
+5. *(next)* Rule-based baseline, Logistic Regression / Random Forest models
+   (sender-level train/test split), feature ablation.
+6. *(next)* Flask dashboard surfacing "Likely Uninterested" senders.
 
 ## Status
 
-Environment and data pipeline (auth → pull → feature aggregation) in progress.
-See progress report for current results.
+Data pipeline (auth → pull → feature aggregation → labeling sheet) is working
+end to end. `data/sender_labels.csv` is generated and awaiting manual labels
+before the baseline/model step can start. See progress report for current results.
 
 ## Setup
 

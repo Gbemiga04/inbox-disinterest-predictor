@@ -57,7 +57,7 @@ def pull_messages(target_count: int) -> pd.DataFrame:
                 userId="me",
                 id=msg_id,
                 format="metadata",
-                metadataHeaders=["From"],
+                metadataHeaders=["From", "Subject"],
             )
             .execute()
         )
@@ -70,6 +70,7 @@ def pull_messages(target_count: int) -> pd.DataFrame:
             {
                 "message_id": msg_id,
                 "sender": parse_sender(get_header(headers, "From")),
+                "subject": get_header(headers, "Subject"),
                 "timestamp": timestamp.isoformat(),
                 "is_unread": "UNREAD" in label_ids,
                 "labels": ",".join(label_ids),
