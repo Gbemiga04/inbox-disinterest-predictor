@@ -9,3 +9,12 @@ token.json
 # Personal inbox data — never commit
 data/*.csv
 data/*.json
+
+# Outputs that contain inbox contents (sender addresses/subjects) or personal details
+/*.docx
+/*.pdf
+reports/dashboard_snapshot.html
+reports/*screenshot*.png
+reports/midterm/results.json
+reports/midterm/dashboard_*.png
+reports/midterm/extension_popup_*.png

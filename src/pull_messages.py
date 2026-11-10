@@ -26,7 +26,9 @@ def get_header(headers: list[dict], name: str) -> str:
     return ""
 
 
-def pull_messages(target_count: int) -> pd.DataFrame:
+def pull_messages(target_count: int, query: str = "") -> pd.DataFrame:
+    """`query` is a Gmail search string, e.g. "after:2026/09/01", to pull a
+    date window instead of just the most recent `target_count` messages."""
     creds = get_credentials()
     service = build("gmail", "v1", credentials=creds)
 
@@ -38,10 +40,11 @@ def pull_messages(target_count: int) -> pd.DataFrame:
             .messages()
             .list(
                 userId="me",
+                q=query,
                 maxResults=min(500, target_count - len(message_ids)),
                 pageToken=page_token,
             )
-            .execute()
+            .execute(num_retries=5)
         )
         message_ids.extend(m["id"] for m in page.get("messages", []))
         page_token = page.get("nextPageToken")
@@ -57,9 +60,9 @@ def pull_messages(target_count: int) -> pd.DataFrame:
                 userId="me",
                 id=msg_id,
                 format="metadata",
-                metadataHeaders=["From", "Subject"],
+                metadataHeaders=["From", "Subject", "List-Unsubscribe"],
             )
-            .execute()
+            .execute(num_retries=5)
         )
         headers = msg.get("payload", {}).get("headers", [])
         label_ids = msg.get("labelIds", [])
@@ -74,6 +77,7 @@ def pull_messages(target_count: int) -> pd.DataFrame:
                 "timestamp": timestamp.isoformat(),
                 "is_unread": "UNREAD" in label_ids,
                 "labels": ",".join(label_ids),
+                "has_unsubscribe": bool(get_header(headers, "List-Unsubscribe")),
             }
         )
 
@@ -83,9 +87,11 @@ def pull_messages(target_count: int) -> pd.DataFrame:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--count", type=int, default=300)
+    parser.add_argument("--query", default="", help='Gmail search, e.g. "after:2026/09/01"')
+    parser.add_argument("--output", default=OUTPUT_PATH)
     args = parser.parse_args()
 
-    df = pull_messages(args.count)
-    df.to_csv(OUTPUT_PATH, index=False)
+    df = pull_messages(args.count, args.query)
+    df.to_csv(args.output, index=False)
     print(f"Pulled {len(df)} messages across {df['sender'].nunique()} unique senders.")
-    print(f"Saved to {OUTPUT_PATH}")
+    print(f"Saved to {args.output}")

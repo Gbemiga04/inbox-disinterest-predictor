@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Inbox Disinterest Predictor</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <h1>Inbox Disinterest Predictor</h1>
+    </div>
+    <button id="refresh-btn" class="btn btn-primary">Refresh</button>
+  </header>
+
+  <p id="status" class="status"></p>
+
+  <div class="filters">
+    <input id="search" class="search" type="search" placeholder="Filter by sender…" autocomplete="off" />
+
+    <div class="filter-row">
+      <div class="segmented" id="scope-toggle" role="group" aria-label="Scope">
+        <button type="button" class="seg-btn active" data-scope="flagged">Flagged</button>
+        <button type="button" class="seg-btn" data-scope="all">All senders</button>
+      </div>
+
+      <select id="min-confidence" class="select" aria-label="Minimum confidence">
+        <option value="0">Any confidence</option>
+        <option value="0.5">50%+ confidence</option>
+        <option value="0.75" selected>75%+ confidence</option>
+        <option value="0.9">90%+ confidence</option>
+      </select>
+    </div>
+
+    <div class="filter-row">
+      <label class="checkbox">
+        <input type="checkbox" id="unsub-only" />
+        <span>Unsubscribe link only</span>
+      </label>
+
+      <select id="sort-by" class="select" aria-label="Sort by">
+        <option value="confidence">Sort: Confidence</option>
+        <option value="messages">Sort: Message count</option>
+        <option value="recency">Sort: Most recent</option>
+      </select>
+    </div>
+  </div>
+
+  <ul id="list" class="list"></ul>
+  <p id="empty" class="empty" hidden>No senders match these filters.</p>
+
+  <footer id="footer" class="footer"></footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

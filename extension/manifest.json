@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Inbox Disinterest Predictor",
+  "version": "0.2.0",
+  "description": "Flags Gmail senders you're likely uninterested in, scored by your locally trained model.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Inbox Disinterest Predictor"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://mail.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["popup.html", "popup.css", "popup.js"],
+      "matches": ["https://mail.google.com/*"]
+    }
+  ],
+  "permissions": ["alarms", "storage"],
+  "host_permissions": ["http://127.0.0.1:5050/*"]
+}

@@ -2,6 +2,7 @@
 
 import os
 
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -17,9 +18,16 @@ def get_credentials() -> Credentials:
         creds = Credentials.from_authorized_user_file(TOKEN_PATH, SCOPES)
 
     if not creds or not creds.valid:
+        refreshed = False
         if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-        else:
+            # Apps in "Testing" publishing status get refresh tokens that Google
+            # revokes after 7 days (invalid_grant); fall back to the browser flow.
+            try:
+                creds.refresh(Request())
+                refreshed = True
+            except RefreshError:
+                print("Saved token was revoked or expired; opening browser to re-authenticate.")
+        if not refreshed:
             flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_PATH, SCOPES)
             creds = flow.run_local_server(port=0)
         with open(TOKEN_PATH, "w") as token_file:

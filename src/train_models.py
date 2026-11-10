@@ -19,9 +19,18 @@ RANDOM_STATE = 42
 SCORING = ["accuracy", "precision", "recall", "f1", "roc_auc"]
 
 
+def make_cv() -> StratifiedKFold:
+    return StratifiedKFold(n_splits=N_FOLDS, shuffle=True, random_state=RANDOM_STATE)
+
+  
+def make_random_forest() -> RandomForestClassifier:
+    return RandomForestClassifier(
+        n_estimators=200, class_weight="balanced", random_state=RANDOM_STATE
+    )
+
+
 def cross_validated_scores(model, X: pd.DataFrame, y: pd.Series) -> dict:
-    cv = StratifiedKFold(n_splits=N_FOLDS, shuffle=True, random_state=RANDOM_STATE)
-    results = cross_validate(model, X, y, cv=cv, scoring=SCORING)
+    results = cross_validate(model, X, y, cv=make_cv(), scoring=SCORING)
     return {metric: results[f"test_{metric}"] for metric in SCORING}
 
 
@@ -35,7 +44,7 @@ def print_scores(name: str, scores: dict) -> None:
 def baseline_scores_as_dict(df: pd.DataFrame) -> dict:
     # Baseline is a fixed rule, not fit per fold, but scored per-fold for a fair
     # apples-to-apples comparison against the CV'd models on the same splits.
-    cv = StratifiedKFold(n_splits=N_FOLDS, shuffle=True, random_state=RANDOM_STATE)
+    cv = make_cv()
     from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
     scores = {metric: [] for metric in ["accuracy", "precision", "recall", "f1"]}
@@ -68,9 +77,7 @@ if __name__ == "__main__":
     )
     print_scores("Logistic Regression", cross_validated_scores(logreg, X, y))
 
-    rf = RandomForestClassifier(
-        n_estimators=200, class_weight="balanced", random_state=RANDOM_STATE
-    )
+    rf = make_random_forest()
     print_scores("Random Forest", cross_validated_scores(rf, X, y))
 
     # Feature ablation: fit each model on all labeled data to inspect which

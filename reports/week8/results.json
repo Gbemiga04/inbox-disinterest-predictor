@@ -1,0 +1,411 @@
+{
+  "label_source": "all",
+  "n_senders": 274,
+  "n_interested": 77,
+  "n_uninterested": 197,
+  "cv": "5-fold stratified x 10 repeats",
+  "feature_sets": {
+    "behavioral": [
+      "open_rate",
+      "sending_frequency",
+      "recency_days",
+      "message_count"
+    ],
+    "metadata": [
+      "share_promotions",
+      "share_updates",
+      "share_social",
+      "share_primary",
+      "share_important",
+      "share_unsubscribe",
+      "is_noreply",
+      "is_freemail",
+      "domain_sender_count"
+    ],
+    "combined": [
+      "open_rate",
+      "sending_frequency",
+      "recency_days",
+      "message_count",
+      "share_promotions",
+      "share_updates",
+      "share_social",
+      "share_primary",
+      "share_important",
+      "share_unsubscribe",
+      "is_noreply",
+      "is_freemail",
+      "domain_sender_count"
+    ]
+  },
+  "summary": {
+    "Majority (always uninterested)": {
+      "accuracy": {
+        "mean": 0.718989898989899,
+        "std": 0.008290215971185129
+      },
+      "balanced_accuracy": {
+        "mean": 0.5,
+        "std": 0.0
+      },
+      "f1_uninterested": {
+        "mean": 0.8364989343640501,
+        "std": 0.005618595418022626
+      },
+      "recall_uninterested": {
+        "mean": 1.0,
+        "std": 0.0
+      },
+      "recall_interested": {
+        "mean": 0.0,
+        "std": 0.0
+      }
+    },
+    "Rule (open_rate == 0)": {
+      "accuracy": {
+        "mean": 0.7810437710437711,
+        "std": 0.04913459372723343
+      },
+      "balanced_accuracy": {
+        "mean": 0.6770544871794871,
+        "std": 0.06821027677514303
+      },
+      "f1_uninterested": {
+        "mean": 0.8569488673753543,
+        "std": 0.032812062189261186
+      },
+      "recall_uninterested": {
+        "mean": 0.913525641025641,
+        "std": 0.048554254342201085
+      },
+      "recall_interested": {
+        "mean": 0.4405833333333334,
+        "std": 0.13287109981732922
+      }
+    },
+    "Logistic Regression [behavioral]": {
+      "accuracy": {
+        "mean": 0.7905252525252525,
+        "std": 0.0508969312790289
+      },
+      "balanced_accuracy": {
+        "mean": 0.6846282051282051,
+        "std": 0.07227387029498403
+      },
+      "f1_uninterested": {
+        "mean": 0.8638437343324675,
+        "std": 0.03430001493595616
+      },
+      "recall_uninterested": {
+        "mean": 0.9252564102564103,
+        "std": 0.04912749584627973
+      },
+      "recall_interested": {
+        "mean": 0.444,
+        "std": 0.1403768736888903
+      },
+      "roc_auc": {
+        "mean": 0.7095132478632478,
+        "std": 0.07847655251415252
+      }
+    },
+    "Random Forest [behavioral]": {
+      "accuracy": {
+        "mean": 0.7081481481481482,
+        "std": 0.05532821559574664
+      },
+      "balanced_accuracy": {
+        "mean": 0.6539647435897435,
+        "std": 0.059717102101896985
+      },
+      "f1_uninterested": {
+        "mean": 0.7911591413396282,
+        "std": 0.04599803278383177
+      },
+      "recall_uninterested": {
+        "mean": 0.7765128205128206,
+        "std": 0.07609973472520483
+      },
+      "recall_interested": {
+        "mean": 0.5314166666666666,
+        "std": 0.11638122820187875
+      },
+      "roc_auc": {
+        "mean": 0.7083510683760684,
+        "std": 0.062462318892004196
+      }
+    },
+    "Logistic Regression [metadata]": {
+      "accuracy": {
+        "mean": 0.7618451178451179,
+        "std": 0.05800565830680563
+      },
+      "balanced_accuracy": {
+        "mean": 0.7550480769230767,
+        "std": 0.06421855091641927
+      },
+      "f1_uninterested": {
+        "mean": 0.8213164913880691,
+        "std": 0.047994806680365903
+      },
+      "recall_uninterested": {
+        "mean": 0.7695128205128203,
+        "std": 0.07550075651314059
+      },
+      "recall_interested": {
+        "mean": 0.7405833333333333,
+        "std": 0.11984599492682266
+      },
+      "roc_auc": {
+        "mean": 0.8232737179487181,
+        "std": 0.06258751890068572
+      }
+    },
+    "Random Forest [metadata]": {
+      "accuracy": {
+        "mean": 0.7135690235690235,
+        "std": 0.04797185828334956
+      },
+      "balanced_accuracy": {
+        "mean": 0.6885480769230768,
+        "std": 0.06512926358480203
+      },
+      "f1_uninterested": {
+        "mean": 0.7879509365638184,
+        "std": 0.04064916017064087
+      },
+      "recall_uninterested": {
+        "mean": 0.7450128205128204,
+        "std": 0.06482747675387977
+      },
+      "recall_interested": {
+        "mean": 0.6320833333333333,
+        "std": 0.14183629550373286
+      },
+      "roc_auc": {
+        "mean": 0.7333397435897434,
+        "std": 0.07163058695977723
+      }
+    },
+    "Logistic Regression [combined]": {
+      "accuracy": {
+        "mean": 0.7654680134680134,
+        "std": 0.06033982525577845
+      },
+      "balanced_accuracy": {
+        "mean": 0.7553717948717948,
+        "std": 0.06554215435405028
+      },
+      "f1_uninterested": {
+        "mean": 0.825136667925291,
+        "std": 0.04961102376863297
+      },
+      "recall_uninterested": {
+        "mean": 0.777576923076923,
+        "std": 0.07371911816240749
+      },
+      "recall_interested": {
+        "mean": 0.7331666666666665,
+        "std": 0.11274959965437671
+      },
+      "roc_auc": {
+        "mean": 0.8168572649572649,
+        "std": 0.06309319762022621
+      }
+    },
+    "Random Forest [combined]": {
+      "accuracy": {
+        "mean": 0.757077441077441,
+        "std": 0.05815649155710291
+      },
+      "balanced_accuracy": {
+        "mean": 0.7223621794871795,
+        "std": 0.06873848007303827
+      },
+      "f1_uninterested": {
+        "mean": 0.8244052720495076,
+        "std": 0.04683385279742202
+      },
+      "recall_uninterested": {
+        "mean": 0.8004743589743589,
+        "std": 0.07449068904746821
+      },
+      "recall_interested": {
+        "mean": 0.64425,
+        "std": 0.13332002537753534
+      },
+      "roc_auc": {
+        "mean": 0.7946886752136753,
+        "std": 0.06438365454137808
+      }
+    }
+  },
+  "permutation_importance_combined": {
+    "Logistic Regression": {
+      "open_rate": {
+        "mean": 0.03123621794871795,
+        "std": 0.027907995468430025,
+        "share_folds_positive": 0.84
+      },
+      "sending_frequency": {
+        "mean": 0.0013259615384615367,
+        "std": 0.007360146740849962,
+        "share_folds_positive": 0.36
+      },
+      "recency_days": {
+        "mean": -0.0017358974358974385,
+        "std": 0.013999099423931915,
+        "share_folds_positive": 0.28
+      },
+      "message_count": {
+        "mean": -0.00036955128205128264,
+        "std": 0.007684200729350326,
+        "share_folds_positive": 0.16
+      },
+      "share_promotions": {
+        "mean": 0.028170512820512826,
+        "std": 0.03265933533337973,
+        "share_folds_positive": 0.82
+      },
+      "share_updates": {
+        "mean": 0.007803525641025644,
+        "std": 0.02106456157959615,
+        "share_folds_positive": 0.54
+      },
+      "share_social": {
+        "mean": 0.019803525641025645,
+        "std": 0.024778958258455105,
+        "share_folds_positive": 0.56
+      },
+      "share_primary": {
+        "mean": 0.022164423076923078,
+        "std": 0.019305626584104903,
+        "share_folds_positive": 0.9
+      },
+      "share_important": {
+        "mean": 0.007426282051282051,
+        "std": 0.01948413279574187,
+        "share_folds_positive": 0.58
+      },
+      "share_unsubscribe": {
+        "mean": 0.04288333333333333,
+        "std": 0.04694882208463573,
+        "share_folds_positive": 0.72
+      },
+      "is_noreply": {
+        "mean": -0.00010865384615385131,
+        "std": 0.012182605155045495,
+        "share_folds_positive": 0.24
+      },
+      "is_freemail": {
+        "mean": -0.0016237179487179493,
+        "std": 0.010224660613668031,
+        "share_folds_positive": 0.22
+      },
+      "domain_sender_count": {
+        "mean": 0.00031410256410256395,
+        "std": 0.005899784405570748,
+        "share_folds_positive": 0.22
+      }
+    },
+    "Random Forest": {
+      "open_rate": {
+        "mean": 0.03529070512820514,
+        "std": 0.03722697895303782,
+        "share_folds_positive": 0.8
+      },
+      "sending_frequency": {
+        "mean": 0.0011480769230769272,
+        "std": 0.018892961930819505,
+        "share_folds_positive": 0.42
+      },
+      "recency_days": {
+        "mean": -0.004162179487179479,
+        "std": 0.02594510520577484,
+        "share_folds_positive": 0.42
+      },
+      "message_count": {
+        "mean": 0.004408012820512827,
+        "std": 0.019841672892502705,
+        "share_folds_positive": 0.62
+      },
+      "share_promotions": {
+        "mean": 0.04036570512820512,
+        "std": 0.033158989125870605,
+        "share_folds_positive": 0.88
+      },
+      "share_updates": {
+        "mean": -0.010209935897435893,
+        "std": 0.021561446605490097,
+        "share_folds_positive": 0.3
+      },
+      "share_social": {
+        "mean": 0.005739423076923078,
+        "std": 0.013950895531529752,
+        "share_folds_positive": 0.32
+      },
+      "share_primary": {
+        "mean": 0.0041971153846153885,
+        "std": 0.011520157869210188,
+        "share_folds_positive": 0.64
+      },
+      "share_important": {
+        "mean": 0.01709839743589744,
+        "std": 0.036405966534987726,
+        "share_folds_positive": 0.66
+      },
+      "share_unsubscribe": {
+        "mean": 0.033914423076923085,
+        "std": 0.031438057720364364,
+        "share_folds_positive": 0.86
+      },
+      "is_noreply": {
+        "mean": -0.0025724358974358956,
+        "std": 0.018587698892856334,
+        "share_folds_positive": 0.52
+      },
+      "is_freemail": {
+        "mean": 6.410256410258616e-07,
+        "std": 0.0002532246016529878,
+        "share_folds_positive": 0.02
+      },
+      "domain_sender_count": {
+        "mean": 0.005312500000000002,
+        "std": 0.030896269569498914,
+        "share_folds_positive": 0.58
+      }
+    }
+  },
+  "class_means": {
+    "interested": {
+      "open_rate": 0.3190967762396334,
+      "sending_frequency": 0.8157609398966906,
+      "recency_days": 27.69857301500496,
+      "message_count": 13.493506493506494,
+      "share_promotions": 0.13358070500927643,
+      "share_updates": 0.6733457019171305,
+      "share_social": 0.05194805194805195,
+      "share_primary": 0.14112554112554113,
+      "share_important": 0.5390965996485477,
+      "share_unsubscribe": 0.2922077922077922,
+      "is_noreply": 0.4675324675324675,
+      "is_freemail": 0.025974025974025976,
+      "domain_sender_count": 3.987012987012987
+    },
+    "uninterested": {
+      "open_rate": 0.03539000243860068,
+      "sending_frequency": 0.6497821109669044,
+      "recency_days": 21.1315151547063,
+      "message_count": 16.766497461928935,
+      "share_promotions": 0.5953246817434377,
+      "share_updates": 0.3843707497286436,
+      "share_social": 0.01015228426395939,
+      "share_primary": 0.01015228426395939,
+      "share_important": 0.20975292431233414,
+      "share_unsubscribe": 0.7783505436175929,
+      "is_noreply": 0.3147208121827411,
+      "is_freemail": 0.005076142131979695,
+      "domain_sender_count": 3.050761421319797
+    }
+  }
+}
