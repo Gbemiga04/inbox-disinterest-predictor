@@ -61,7 +61,11 @@ def build_sheet(raw: pd.DataFrame, features: pd.DataFrame, existing: pd.DataFram
     new["label_round"] = round_name
     new["label_source"] = ""
     new = new.sort_values("message_count", ascending=False)
-    return pd.concat([existing[SHEET_COLUMNS], new[SHEET_COLUMNS]], ignore_index=True)
+    # keep any extra bookkeeping columns (e.g. ai_label from label_consistency.py apply)
+    extra = [c for c in existing.columns if c not in SHEET_COLUMNS]
+    for c in extra:
+        new[c] = ""
+    return pd.concat([existing[SHEET_COLUMNS + extra], new[SHEET_COLUMNS + extra]], ignore_index=True)
 
 
 if __name__ == "__main__":

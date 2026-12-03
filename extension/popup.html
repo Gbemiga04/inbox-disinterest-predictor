@@ -25,13 +25,21 @@
         <button type="button" class="seg-btn" data-scope="all">All senders</button>
       </div>
 
-      <select id="min-confidence" class="select" aria-label="Minimum confidence">
-        <option value="0">Any confidence</option>
-        <option value="0.5">50%+ confidence</option>
-        <option value="0.75" selected>75%+ confidence</option>
-        <option value="0.9">90%+ confidence</option>
+      <select id="threshold-preset" class="select" aria-label="Flagging threshold"
+              title="How sure the model must be before it flags a sender">
+        <option value="protect90">Protect 90% of interested</option>
+        <option value="default">Default (0.50)</option>
+        <option value="custom">Custom</option>
       </select>
     </div>
+
+    <div class="filter-row threshold-row" id="custom-row" hidden>
+      <label class="slider-label" for="threshold-slider">Flag above</label>
+      <input type="range" id="threshold-slider" min="0.05" max="0.95" step="0.01" value="0.50" />
+      <span id="threshold-value" class="threshold-value">0.50</span>
+    </div>
+
+    <p id="tradeoff" class="tradeoff"></p>
 
     <div class="filter-row">
       <label class="checkbox">

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Inbox Disinterest Predictor",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "Flags Gmail senders you're likely uninterested in, scored by your locally trained model.",
   "action": {
     "default_popup": "popup.html",

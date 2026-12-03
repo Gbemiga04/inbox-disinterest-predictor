@@ -18,3 +18,7 @@ reports/*screenshot*.png
 reports/midterm/results.json
 reports/midterm/dashboard_*.png
 reports/midterm/extension_popup_*.png
+data/*.npz
+reports/week10/label_consistency.json
+reports/week10/dashboard_*.png
+reports/week10/extension_popup*.png

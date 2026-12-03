@@ -30,17 +30,13 @@ from midterm_analysis import (
     AQUA, BLUE, CLASS_COLORS, GRAY, GRID, ORANGE, SURFACE, TEXT_2, make_logreg,
     metrics, style_axes,
 )
+from model_config import METADATA_COLUMNS
 from rule_baseline import apply_rule, load_labeled_data
 from train_models import FEATURE_COLUMNS, RANDOM_STATE, make_random_forest
 
 OUT_DIR = "reports/week8"
 N_SPLITS, N_REPEATS = 5, 10
 
-METADATA_COLUMNS = [
-    "share_promotions", "share_updates", "share_social", "share_primary",
-    "share_important", "share_unsubscribe", "is_noreply", "is_freemail",
-    "domain_sender_count",
-]
 FEATURE_SETS = {
     "behavioral": FEATURE_COLUMNS,
     "metadata": METADATA_COLUMNS,

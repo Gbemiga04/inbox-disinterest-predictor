@@ -5,11 +5,15 @@
                ranked by predicted disinterest -- "who should I unsubscribe
                from." Populated by clicking Refresh, which re-pulls Gmail via
                live_predict.refresh_and_predict().
-- /evaluation  Model evaluation view: Random Forest vs. rule baseline vs.
-               hand-labeled ground truth on the original 92-sender labeled
-               set. Model predictions are out-of-fold (5-fold stratified CV,
-               same splits as train_models.py), so every sender is predicted
-               by a model that never saw its label.
+- Both views have a threshold control (thresholds.py): flag a sender when
+               P(uninterested) > t, with presets "Default (0.50)" and
+               "Protect 90% of interested" read off the out-of-fold
+               operating curve, plus a slider for any other value.
+- /evaluation  Model evaluation view: the live model (model_config) vs. the
+               rule baseline vs. ground-truth labels on every labeled sender.
+               Model predictions are out-of-fold (5-fold stratified CV, same
+               splits as train_models.py), so every sender is predicted by a
+               model that never saw its label.
 """
 
 import os
@@ -21,14 +25,18 @@ from googleapiclient.errors import HttpError
 from sklearn.model_selection import cross_val_predict
 
 from live_predict import (
-    DEFAULT_PULL_COUNT, LIVE_PATH, MIN_MESSAGES, label_predictions, refresh_and_predict,
+    DEFAULT_PULL_COUNT, LIVE_PATH, MIN_MESSAGES, gmail_search_link, label_predictions,
+    refresh_and_predict,
 )
+import thresholds
 from rule_baseline import apply_rule, load_labeled_data
 from rule_baseline import FEATURES_PATH, LABELS_PATH
-from train_models import (
-    FEATURE_COLUMNS, baseline_scores_as_dict, cross_validated_scores, make_cv,
-    make_random_forest,
+from sklearn.metrics import balanced_accuracy_score, recall_score
+
+from model_config import (
+    LIVE_FEATURE_COLUMNS, LIVE_MODEL_NAME, TRAINING_WINDOW_DAYS, make_live_model,
 )
+from train_models import make_cv
 
 import pandas as pd
 
@@ -60,6 +68,49 @@ BASE_STYLE = """
     .empty { color: #666; padding: 2rem 0; }
     .error { background: #fde2e2; color: #a12a2a; padding: 0.75rem 1rem; border-radius: 6px; margin-bottom: 1rem; font-size: 0.9rem; }
     .stale { color: #888; font-size: 0.85rem; }
+    .addr { color: #777; font-size: 0.78rem; display: block; }
+    a.sender-link { color: #1a1a1a; text-decoration: none; }
+    a.sender-link:hover { text-decoration: underline; }
+    a.unsub-link { color: #1a5fb4; font-size: 0.85rem; }
+    .threshold { background: #f4f4f6; border-radius: 8px; padding: 0.75rem 1rem; margin: 1rem 0; font-size: 0.9rem; }
+    .threshold form { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin: 0; }
+    .threshold select, .threshold button { font-size: 0.85rem; padding: 4px 8px; }
+    .threshold input[type=range] { width: 180px; vertical-align: middle; }
+    .threshold .tradeoff { color: #444; margin-top: 0.4rem; }
+"""
+
+# Shared by both pages. The preset <select> and the slider are one control:
+# picking a preset moves the slider; dragging the slider switches to "custom".
+THRESHOLD_CONTROL = """
+<div class="threshold">
+  <form method="get">
+    <label>Flagging threshold:
+      <select name="preset" id="preset" onchange="pickPreset(this)">
+        {% for p in presets %}<option value="{{ p.id }}" data-t="{{ p.threshold }}" {{ 'selected' if p.id == preset_id }}>{{ p.name }} (t = {{ '%.2f' % p.threshold }})</option>{% endfor %}
+        <option value="custom" {{ 'selected' if preset_id == 'custom' }}>Custom</option>
+      </select>
+    </label>
+    <label><input type="range" name="threshold" id="threshold" min="0.05" max="0.95" step="0.01" value="{{ '%.2f' % threshold }}"
+      oninput="document.getElementById('tval').textContent = Number(this.value).toFixed(2); document.getElementById('preset').value = 'custom';">
+      t = <b id="tval">{{ '%.2f' % threshold }}</b></label>
+    <button type="submit">Apply</button>
+  </form>
+  <div class="tradeoff">Flag a sender when P(uninterested) &gt; {{ '%.2f' % threshold }}. On held-out labeled senders this
+    leaves <b>{{ '%.0f' % (point.recall_interested * 100) }}%</b> of interested senders alone and flags
+    <b>{{ '%.0f' % (point.share_uninterested_flagged * 100) }}%</b> of uninterested ones
+    (rule: {{ '%.0f' % (rule_point.recall_interested * 100) }}% / {{ '%.0f' % (rule_point.share_uninterested_flagged * 100) }}%).
+    <span class="stale">Thresholds are picked on the same out-of-fold predictions, so these figures are slightly optimistic.</span></div>
+</div>
+<script>
+function pickPreset(sel) {
+  const opt = sel.options[sel.selectedIndex];
+  if (!opt.dataset.t) return;
+  const slider = document.getElementById('threshold');
+  slider.value = opt.dataset.t;
+  document.getElementById('tval').textContent = Number(opt.dataset.t).toFixed(2);
+  sel.form.submit();
+}
+</script>
 """
 
 LIVE_TEMPLATE = """
@@ -76,14 +127,16 @@ LIVE_TEMPLATE = """
   <form action="/refresh" method="post" style="margin-bottom: 1rem;">
     <button class="refresh-btn" type="submit">Refresh from Gmail</button>
     {% if refreshed_at %}<span class="stale">Last refreshed {{ refreshed_at }} ({{ n }} senders)</span>{% endif %}
+    <div class="stale" style="margin-top: 0.4rem;">Covers the last {{ window_days }} days of mail; only new messages are downloaded (about 10 seconds once cached). Model: {{ model_name }}.</div>
   </form>
 
   {% if not has_data %}
   <p class="empty">No live data yet. Click "Refresh from Gmail" to pull your inbox and score it.</p>
   {% else %}
+  {{ threshold_control | safe }}
   <div class="summary">
     <div class="card"><div class="value">{{ n_flagged }}</div><div class="label">Senders flagged Likely Uninterested</div></div>
-    <div class="card"><div class="value">{{ n_unsub }}</div><div class="label">Flagged senders with a one-click unsubscribe link</div></div>
+    <div class="card"><div class="value">{{ n_unsub }}</div><div class="label">Flagged senders with an unsubscribe link</div></div>
     <div class="card"><div class="value">{{ n_insufficient }}</div><div class="label">Not scored: fewer than {{ min_messages }} messages</div></div>
     <div class="card"><div class="value">{{ n_labeled }}</div><div class="label">Of {{ n }} senders have a hand-assigned ground-truth label</div></div>
   </div>
@@ -91,17 +144,17 @@ LIVE_TEMPLATE = """
   <table>
     <tr>
       <th>Sender</th><th>Msgs</th><th>Open rate</th><th>Recency (days)</th>
-      <th>Predicted</th><th>Confidence</th><th>Unsubscribe</th><th>Known label</th>
+      <th>Predicted</th><th>P(uninterested)</th><th>Unsubscribe</th><th>Known label</th>
     </tr>
     {% for row in rows %}
     <tr>
-      <td>{{ row.sender }}</td>
+      <td><a class="sender-link" href="{{ row.gmail_link }}" target="_blank" rel="noopener" title="Open this sender's mail in Gmail">{{ row.sender_name or row.sender }}</a><span class="addr">{{ row.sender }}</span></td>
       <td>{{ row.message_count }}</td>
       <td>{{ '%.2f' % row.open_rate }}</td>
       <td>{{ '%.1f' % row.recency_days }}</td>
       <td><span class="pill {{ row.model_label }}">{{ row.model_label }}</span></td>
       <td>{% if row.model_label == 'insufficient' %}<span class="stale">n/a</span>{% else %}<span class="bar"><span class="bar-fill" style="width: {{ (row.model_proba * 100) | round(0) }}%;"></span></span> {{ '%.0f' % (row.model_proba * 100) }}%{% endif %}</td>
-      <td>{% if row.has_unsubscribe %}<span class="pill unsub">available</span>{% endif %}</td>
+      <td>{% if row.unsubscribe_link %}<a class="unsub-link" href="{{ row.unsubscribe_link }}" target="_blank" rel="noopener noreferrer" title="Opens the sender's own unsubscribe page; nothing happens until you confirm there">Unsubscribe &#8599;</a>{% elif row.has_unsubscribe %}<span class="pill unsub">email only</span>{% endif %}</td>
       <td><span class="pill {{ row.known_label }}">{{ row.known_label }}</span></td>
     </tr>
     {% endfor %}
@@ -118,25 +171,28 @@ EVAL_TEMPLATE = """
 <body>
   <div class="nav"><a href="/">Live predictions</a><a href="/evaluation">Model evaluation</a></div>
   <h1>Inbox Disinterest Predictor</h1>
-  <p class="subtitle">Random Forest predictions vs. rule baseline vs. hand-labeled ground truth ({{ n }} senders).
+  <p class="subtitle">{{ model_name }} vs. rule baseline vs. ground-truth labels ({{ n }} senders).
     Model predictions are out-of-fold ({{ n_folds }}-fold stratified CV): each sender is predicted by a model that never saw its label.</p>
 
+  {{ threshold_control | safe }}
+
   <div class="summary">
-    {% for key, name in [('rule', 'Rule (open_rate == 0)'), ('model', 'Random Forest')] %}
+    {% for key, name in [('rule', 'Rule (open_rate == 0)'), ('model', 'Model')] %}
     <div class="card">
-      <div class="value">{{ '%.1f' % metrics[key].f1[0] }}%</div>
-      <div class="label">{{ name }} F1 <span class="stale">&plusmn; {{ '%.1f' % metrics[key].f1[1] }}</span></div>
-      <div class="label">Accuracy {{ '%.1f' % metrics[key].accuracy[0] }}% <span class="stale">&plusmn; {{ '%.1f' % metrics[key].accuracy[1] }}</span></div>
+      <div class="value">{{ '%.2f' % metrics[key].balanced_accuracy }}</div>
+      <div class="label">{{ name }}{% if key == 'model' %} (t = {{ '%.2f' % threshold }}){% endif %}: balanced accuracy</div>
+      <div class="label">Interested senders left alone: {{ '%.0f' % (metrics[key].recall_interested * 100) }}%</div>
+      <div class="label">Uninterested senders flagged: {{ '%.0f' % (metrics[key].recall_uninterested * 100) }}%</div>
     </div>
     {% endfor %}
     <div class="card"><div class="value">{{ n_disagree }}</div><div class="label">Senders where rule and model disagree</div></div>
   </div>
-  <p class="stale">Mean &plusmn; std across folds; positive class = uninterested.</p>
+  <p class="stale">Balanced accuracy = mean of the two per-class recalls (0.50 = always guessing one class). Label source: user = hand-labeled, claude = AI-assisted.</p>
 
   <table>
     <tr>
       <th>Sender</th><th>Msgs</th><th>Open rate</th><th>Send freq</th><th>Recency (days)</th>
-      <th>Ground truth</th><th>Rule</th><th>Model</th>
+      <th>Ground truth</th><th>Label source</th><th>Rule</th><th>Model</th>
     </tr>
     {% for row in rows %}
     <tr class="{{ 'disagree' if row.rule_pred != row.model_pred else '' }}">
@@ -146,6 +202,7 @@ EVAL_TEMPLATE = """
       <td>{{ '%.2f' % row.sending_frequency }}</td>
       <td>{{ '%.1f' % row.recency_days }}</td>
       <td><span class="pill {{ row.label }}">{{ row.label }}</span></td>
+      <td><span class="stale">{{ row.label_source }}</span></td>
       <td><span class="pill {{ row.rule_label }}">{{ row.rule_label }}</span></td>
       <td><span class="pill {{ row.model_label }}">{{ row.model_label }}</span></td>
     </tr>
@@ -157,34 +214,49 @@ EVAL_TEMPLATE = """
 
 
 def build_eval_data():
-    # 10 forest fits per call; cache until the feature/label files change.
+    # 5 CV fits per call; cache until the feature/label files change.
     return _build_eval_data(os.path.getmtime(FEATURES_PATH), os.path.getmtime(LABELS_PATH))
 
 
 @lru_cache(maxsize=1)
 def _build_eval_data(_features_mtime, _labels_mtime):
     df = load_labeled_data()
-    X = df[FEATURE_COLUMNS]
+    df = df[df["label"].isin(["interested", "uninterested"])].reset_index(drop=True)
+    labels = pd.read_csv(LABELS_PATH, keep_default_na=False)
+    if "label_source" in labels:
+        df = df.merge(labels[["sender", "label_source"]], on="sender", how="left")
+    else:
+        df["label_source"] = "user"
+    X = df[LIVE_FEATURE_COLUMNS].fillna(0)
     y = df["y_true"]
 
     df["rule_pred"] = apply_rule(df)
-    df["model_pred"] = cross_val_predict(make_random_forest(), X, y, cv=make_cv())
-    df["label"] = df["y_true"].map({1: "uninterested", 0: "interested"})
     df["rule_label"] = df["rule_pred"].map({1: "uninterested", 0: "interested"})
-    df["model_label"] = df["model_pred"].map({1: "uninterested", 0: "interested"})
+    df["model_proba"] = cross_val_predict(make_live_model(), X, y, cv=make_cv(), method="predict_proba")[:, 1]
 
-    # Per-fold mean +/- std, matching the numbers train_models.py prints and
-    # Progress Report 1 cites.
-    rule_scores = baseline_scores_as_dict(df)
-    model_scores = cross_validated_scores(make_random_forest(), X, y)
-    metrics = {
-        name: {m: (scores[m].mean() * 100, scores[m].std() * 100) for m in ("accuracy", "f1")}
-        for name, scores in (("rule", rule_scores), ("model", model_scores))
+    curve = thresholds.operating_curve(y, df["model_proba"])
+    rule_point = {
+        "recall_interested": recall_score(y, df["rule_pred"], pos_label=0),
+        "share_uninterested_flagged": recall_score(y, df["rule_pred"], pos_label=1),
     }
-    n_disagree = int((df["rule_pred"] != df["model_pred"]).sum())
-
     df = df.sort_values("message_count", ascending=False)
-    return df, metrics, n_disagree
+    return df, curve, thresholds.presets(curve), rule_point
+
+
+def current_threshold():
+    """(threshold, preset_id, threshold-context dict) for this request."""
+    _, curve, presets, rule_point = build_eval_data()
+    value = request.args.get("threshold") if request.args.get("preset") in (None, "", "custom") \
+        else request.args.get("preset")
+    t, preset_id = thresholds.resolve(value, presets)
+    ctx = dict(threshold=t, preset_id=preset_id, presets=presets,
+               point=thresholds.point_at(curve, t), rule_point=rule_point)
+    return t, preset_id, ctx
+
+
+def render_threshold_control(ctx):
+    return render_template_string(THRESHOLD_CONTROL, **ctx)
+
 
 # Chrome extension popup/background poll these; extension origin needs CORS.
 API_PATHS = ("/api/predictions", "/api/refresh")
@@ -205,13 +277,17 @@ def api_preflight():
     return "", 204
 
 
-def load_live_df():
+def load_live_df(threshold=thresholds.DEFAULT_THRESHOLD):
     if not os.path.exists(LIVE_PATH):
         return None
     df = pd.read_csv(LIVE_PATH)
-    # recomputed rather than read, so CSVs written before the label column existed still load
-    df["model_label"] = label_predictions(df)
+    # recomputed from model_proba at the chosen threshold rather than read
+    df["model_label"] = label_predictions(df, threshold)
     df["known_label"] = df["label"].fillna("unlabeled")
+    for col in ("sender_name", "unsubscribe_link"):
+        df[col] = df[col].fillna("") if col in df else ""
+    if "gmail_link" not in df:
+        df["gmail_link"] = df["sender"].map(gmail_search_link)
     df["_unscored"] = df["model_label"] == "insufficient"
     df = df.sort_values(["_unscored", "model_proba"], ascending=[True, False])
     return df.drop(columns="_unscored")
@@ -238,10 +314,12 @@ def do_refresh():
 @app.route("/")
 def index():
     error = request.args.get("error")
-    df = load_live_df()
+    t, _, tctx = current_threshold()
+    df = load_live_df(t)
     if df is None:
         return render_template_string(
-            LIVE_TEMPLATE, style=BASE_STYLE, has_data=False, error=error
+            LIVE_TEMPLATE, style=BASE_STYLE, has_data=False, error=error,
+            window_days=TRAINING_WINDOW_DAYS, model_name=LIVE_MODEL_NAME,
         )
 
     flagged = df["model_label"] == "uninterested"
@@ -256,6 +334,7 @@ def index():
         style=BASE_STYLE,
         has_data=True,
         error=error,
+        threshold_control=render_threshold_control(tctx),
         rows=df.to_dict("records"),
         n=len(df),
         n_flagged=n_flagged,
@@ -264,6 +343,8 @@ def index():
         min_messages=MIN_MESSAGES,
         n_labeled=n_labeled,
         refreshed_at=refreshed_at,
+        window_days=TRAINING_WINDOW_DAYS,
+        model_name=df["model_name"].iloc[0] if "model_name" in df and len(df) else LIVE_MODEL_NAME,
     )
 
 
@@ -275,13 +356,24 @@ def refresh():
 
 @app.route("/api/predictions")
 def api_predictions():
-    df = load_live_df()
+    """?threshold=<number> or ?preset=<id>; defaults to thresholds.DEFAULT_PRESET.
+    The response also carries the presets and the full operating curve, so the
+    extension can re-label rows locally when its threshold changes."""
+    t, preset_id, tctx = current_threshold()
+    _, curve, presets, rule_point = build_eval_data()
+    threshold_info = {
+        "threshold": t, "preset_id": preset_id, "default_preset": thresholds.DEFAULT_PRESET,
+        "presets": presets, "curve": curve.to_dict("records"), "rule_point": rule_point,
+        "min_messages": MIN_MESSAGES,
+    }
+    df = load_live_df(t)
     if df is None:
-        return jsonify({"has_data": False, "n": 0, "rows": []})
+        return jsonify({"has_data": False, "n": 0, "rows": [], **threshold_info})
 
     cols = [
-        "sender", "message_count", "open_rate", "recency_days",
-        "model_proba", "model_label", "has_unsubscribe", "known_label",
+        "sender", "sender_name", "message_count", "open_rate", "recency_days",
+        "model_proba", "model_label", "has_unsubscribe", "unsubscribe_link",
+        "gmail_link", "known_label",
     ]
     flagged = df["model_label"] == "uninterested"
     return jsonify({
@@ -292,6 +384,7 @@ def api_predictions():
         "n_insufficient": int((df["model_label"] == "insufficient").sum()),
         "refreshed_at": df["refreshed_at"].iloc[0] if len(df) else None,
         "rows": df[cols].to_dict("records"),
+        **threshold_info,
     })
 
 
@@ -303,15 +396,31 @@ def api_refresh():
 
 @app.route("/evaluation")
 def evaluation():
-    df, metrics, n_disagree = build_eval_data()
+    df, _, _, _ = build_eval_data()
+    t, _, tctx = current_threshold()
+    df = df.copy()
+    df["model_pred"] = (df["model_proba"] > t).astype(int)
+    df["model_label"] = df["model_pred"].map({1: "uninterested", 0: "interested"})
+    y = df["y_true"]
+    metrics = {
+        name: {
+            "balanced_accuracy": balanced_accuracy_score(y, df[col]),
+            "recall_interested": recall_score(y, df[col], pos_label=0),
+            "recall_uninterested": recall_score(y, df[col], pos_label=1),
+        }
+        for name, col in (("rule", "rule_pred"), ("model", "model_pred"))
+    }
     return render_template_string(
         EVAL_TEMPLATE,
         style=BASE_STYLE,
+        threshold_control=render_threshold_control(tctx),
+        threshold=t,
         rows=df.to_dict("records"),
         n=len(df),
         n_folds=make_cv().get_n_splits(),
         metrics=metrics,
-        n_disagree=n_disagree,
+        n_disagree=int((df["rule_pred"] != df["model_pred"]).sum()),
+        model_name=LIVE_MODEL_NAME,
     )
 
 

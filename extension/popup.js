@@ -10,7 +10,11 @@ const emptyEl = document.getElementById("empty");
 const footerEl = document.getElementById("footer");
 const refreshBtn = document.getElementById("refresh-btn");
 const searchEl = document.getElementById("search");
-const minConfidenceEl = document.getElementById("min-confidence");
+const presetEl = document.getElementById("threshold-preset");
+const customRowEl = document.getElementById("custom-row");
+const sliderEl = document.getElementById("threshold-slider");
+const sliderValueEl = document.getElementById("threshold-value");
+const tradeoffEl = document.getElementById("tradeoff");
 const unsubOnlyEl = document.getElementById("unsub-only");
 const sortByEl = document.getElementById("sort-by");
 const scopeButtons = [...document.querySelectorAll(".seg-btn")];
@@ -19,10 +23,101 @@ let latestData = null;
 const filterState = {
   query: "",
   scope: "flagged", // "flagged" | "all"
-  minConfidence: 0.75,
   unsubOnly: false,
   sortBy: "confidence", // "confidence" | "messages" | "recency"
 };
+
+// Flagging threshold: flag a sender when P(uninterested) > threshold. Presets
+// come from the dashboard (/api/predictions -> presets), computed from the
+// model's out-of-fold operating curve; the choice is saved in storage and the
+// background worker uses it for the badge count too.
+const thresholdState = { preset: "protect90", custom: 0.5 };
+
+function presetsFrom(data) {
+  return (data && data.presets) || [];
+}
+
+function currentThreshold(data) {
+  if (thresholdState.preset === "custom") return thresholdState.custom;
+  const p = presetsFrom(data).find((x) => x.id === thresholdState.preset);
+  if (p) return p.threshold;
+  return data && typeof data.threshold === "number" ? data.threshold : 0.5;
+}
+
+// Re-label locally so changing the threshold doesn't need a server round trip.
+function relabel(data) {
+  const t = currentThreshold(data);
+  const minMessages = data.min_messages || 2;
+  return data.rows.map((r) => ({
+    ...r,
+    model_label:
+      r.message_count < minMessages ? "insufficient" : r.model_proba > t ? "uninterested" : "interested",
+  }));
+}
+
+function nearestPoint(curve, t) {
+  if (!curve || !curve.length) return null;
+  return curve.reduce((best, p) => (Math.abs(p.threshold - t) < Math.abs(best.threshold - t) ? p : best));
+}
+
+function renderThresholdControl(data) {
+  const presets = presetsFrom(data);
+  // Rebuild options from the server's presets (their thresholds change as labels grow).
+  if (presets.length) {
+    presetEl.innerHTML = "";
+    for (const p of presets) {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = `${p.name} (${p.threshold.toFixed(2)})`;
+      presetEl.appendChild(opt);
+    }
+    const custom = document.createElement("option");
+    custom.value = "custom";
+    custom.textContent = "Custom";
+    presetEl.appendChild(custom);
+    if (thresholdState.preset !== "custom" && !presets.some((p) => p.id === thresholdState.preset)) {
+      thresholdState.preset = presets[0].id;
+    }
+  }
+  presetEl.value = thresholdState.preset;
+
+  const t = currentThreshold(data);
+  customRowEl.hidden = thresholdState.preset !== "custom";
+  sliderEl.value = t.toFixed(2);
+  sliderValueEl.textContent = t.toFixed(2);
+
+  const pt = nearestPoint(data && data.curve, t);
+  const rule = data && data.rule_point;
+  tradeoffEl.innerHTML = "";
+  if (pt) {
+    const pct = (x) => `${Math.round(x * 100)}%`;
+    const b = (text) => {
+      const el = document.createElement("b");
+      el.textContent = text;
+      return el;
+    };
+    tradeoffEl.append(
+      "On your labeled senders this keeps ", b(pct(pt.recall_interested)),
+      " of interested senders and flags ", b(pct(pt.share_uninterested_flagged)),
+      " of uninterested ones",
+      rule ? ` (never-opened rule: ${pct(rule.recall_interested)} / ${pct(rule.share_uninterested_flagged)}).` : "."
+    );
+    tradeoffEl.title =
+      "Measured on held-out (out-of-fold) predictions; presets are picked on the same data, so slightly optimistic.";
+  }
+}
+
+async function saveThreshold() {
+  await chrome.storage.local.set({ thresholdChoice: { ...thresholdState } });
+  // Let the background worker update the badge count for the new threshold.
+  chrome.runtime.sendMessage({ type: "threshold-changed" }).catch(() => {});
+}
+
+function thresholdQuery() {
+  return thresholdState.preset === "custom"
+    ? `threshold=${thresholdState.custom.toFixed(2)}`
+    : `preset=${encodeURIComponent(thresholdState.preset)}`;
+}
 
 function setStatus(text, isError) {
   statusEl.textContent = text;
@@ -35,17 +130,14 @@ function applyFilters(rows) {
   if (filterState.scope === "flagged") {
     out = out.filter((r) => r.model_label === "uninterested");
   }
-  if (filterState.minConfidence > 0) {
-    out = out.filter(
-      (r) => r.model_label !== "insufficient" && r.model_proba >= filterState.minConfidence
-    );
-  }
   if (filterState.unsubOnly) {
     out = out.filter((r) => r.has_unsubscribe);
   }
   if (filterState.query) {
     const q = filterState.query.toLowerCase();
-    out = out.filter((r) => r.sender.toLowerCase().includes(q));
+    out = out.filter(
+      (r) => r.sender.toLowerCase().includes(q) || (r.sender_name || "").toLowerCase().includes(q)
+    );
   }
 
   const unscored = (r) => (r.model_label === "insufficient" ? 1 : 0);
@@ -57,6 +149,27 @@ function applyFilters(rows) {
   out = [...out].sort(sorters[filterState.sortBy]);
 
   return out;
+}
+
+// Only follow real web links from the List-Unsubscribe header.
+function safeHttpUrl(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function makeLink(className, text, href, title) {
+  const a = document.createElement("a");
+  a.className = className;
+  a.textContent = text;
+  a.href = href;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  if (title) a.title = title;
+  return a;
 }
 
 function renderRow(row) {
@@ -75,7 +188,7 @@ function renderRow(row) {
 
   const sender = document.createElement("span");
   sender.className = "sender";
-  sender.textContent = row.sender;
+  sender.textContent = row.sender_name || row.sender;
   sender.title = row.sender;
 
   const badge = document.createElement("span");
@@ -102,16 +215,30 @@ function renderRow(row) {
   bottom.appendChild(meter);
   bottom.appendChild(label);
 
-  if (row.has_unsubscribe) {
+  const unsubUrl = row.unsubscribe_link ? safeHttpUrl(row.unsubscribe_link) : null;
+  if (unsubUrl) {
+    bottom.appendChild(
+      makeLink("unsub", "Unsubscribe ↗", unsubUrl,
+        "Opens the sender's own unsubscribe page -- nothing happens until you confirm there")
+    );
+  } else if (row.has_unsubscribe) {
     const unsub = document.createElement("span");
-    unsub.className = "unsub";
-    unsub.textContent = "unsubscribe";
+    unsub.className = "unsub muted";
+    unsub.textContent = "email unsubscribe";
+    unsub.title = "This sender only offers unsubscribe by email";
     bottom.appendChild(unsub);
   }
 
   const meta = document.createElement("div");
   meta.className = "row-meta";
-  meta.textContent = `${row.message_count} msg${row.message_count === 1 ? "" : "s"} · last seen ${Math.round(row.recency_days)}d ago`;
+  const metaText = document.createElement("span");
+  metaText.textContent = `${row.sender_name ? row.sender + " · " : ""}${row.message_count} msg${row.message_count === 1 ? "" : "s"} · last seen ${Math.round(row.recency_days)}d ago`;
+  meta.appendChild(metaText);
+  const gmailUrl = row.gmail_link ? safeHttpUrl(row.gmail_link) : null;
+  if (gmailUrl) {
+    meta.appendChild(document.createTextNode(" · "));
+    meta.appendChild(makeLink("gmail-link", "Open in Gmail", gmailUrl, "Show this sender's emails in Gmail"));
+  }
 
   li.appendChild(top);
   li.appendChild(bottom);
@@ -122,7 +249,9 @@ function renderRow(row) {
 function renderList() {
   if (!latestData || !latestData.has_data) return;
 
-  const filtered = applyFilters(latestData.rows);
+  renderThresholdControl(latestData);
+  const rows = relabel(latestData);
+  const filtered = applyFilters(rows);
   listEl.innerHTML = "";
 
   if (filtered.length === 0) {
@@ -133,6 +262,10 @@ function renderList() {
   }
 
   footerEl.textContent = `Showing ${filtered.length} of ${latestData.n} senders`;
+
+  const nFlagged = rows.filter((r) => r.model_label === "uninterested").length;
+  const when = latestData.refreshed_at ? new Date(latestData.refreshed_at).toLocaleString() : "unknown";
+  setStatus(`${nFlagged} flagged of ${latestData.n} senders · updated ${when}`, false);
 }
 
 function render(data) {
@@ -146,17 +279,19 @@ function render(data) {
     return;
   }
 
-  const when = data.refreshed_at ? new Date(data.refreshed_at).toLocaleString() : "unknown";
-  setStatus(`${data.n_flagged} flagged of ${data.n} senders · updated ${when}`, false);
   renderList();
 }
 
 async function loadFromCacheThenNetwork() {
-  const { lastPredictions } = await chrome.storage.local.get("lastPredictions");
+  const { lastPredictions, thresholdChoice } = await chrome.storage.local.get([
+    "lastPredictions",
+    "thresholdChoice",
+  ]);
+  if (thresholdChoice) Object.assign(thresholdState, thresholdChoice);
   if (lastPredictions) render(lastPredictions);
 
   try {
-    const res = await fetch(`${API_BASE}/api/predictions`);
+    const res = await fetch(`${API_BASE}/api/predictions?${thresholdQuery()}`);
     if (!res.ok) throw new Error(`status ${res.status}`);
     const data = await res.json();
     chrome.storage.local.set({ lastPredictions: data });
@@ -191,10 +326,24 @@ searchEl.addEventListener("input", () => {
   renderList();
 });
 
-minConfidenceEl.addEventListener("change", () => {
-  filterState.minConfidence = parseFloat(minConfidenceEl.value);
+presetEl.addEventListener("change", () => {
+  if (presetEl.value === "custom") {
+    // Start the slider from whatever threshold was in effect.
+    thresholdState.custom = currentThreshold(latestData);
+  }
+  thresholdState.preset = presetEl.value;
+  saveThreshold();
   renderList();
 });
+
+sliderEl.addEventListener("input", () => {
+  thresholdState.preset = "custom";
+  thresholdState.custom = parseFloat(sliderEl.value);
+  sliderValueEl.textContent = thresholdState.custom.toFixed(2);
+  renderList();
+});
+
+sliderEl.addEventListener("change", saveThreshold);
 
 unsubOnlyEl.addEventListener("change", () => {
   filterState.unsubOnly = unsubOnlyEl.checked;

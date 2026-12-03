@@ -17,9 +17,23 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM_NAME) pollAndUpdateBadge();
 });
 
+// The popup changed the flagging threshold -- recount the badge.
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "threshold-changed") pollAndUpdateBadge();
+});
+
+// Same threshold the popup uses (saved there as thresholdChoice).
+async function thresholdQuery() {
+  const { thresholdChoice } = await chrome.storage.local.get("thresholdChoice");
+  if (thresholdChoice && thresholdChoice.preset === "custom" && typeof thresholdChoice.custom === "number") {
+    return `threshold=${thresholdChoice.custom.toFixed(2)}`;
+  }
+  return `preset=${encodeURIComponent((thresholdChoice && thresholdChoice.preset) || "protect90")}`;
+}
+
 async function pollAndUpdateBadge() {
   try {
-    const res = await fetch(`${API_BASE}/api/predictions`);
+    const res = await fetch(`${API_BASE}/api/predictions?${await thresholdQuery()}`);
     if (!res.ok) throw new Error(`status ${res.status}`);
     const data = await res.json();
 
